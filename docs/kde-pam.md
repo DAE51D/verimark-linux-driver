@@ -62,10 +62,17 @@ auth    [success=2 default=ignore]      pam_fprintd.so max-tries=1 timeout=10
 
 Result: a typed password logs in immediately; an empty password falls through to the fingerprint;
 a wrong password waits out the fingerprint timeout once and is then denied by the normal stack.
+A wrong password passes through `pam_unix` twice (the line added above, then `common-auth`), so if
+`pam_faillock` is active in your stack it can count as two failures.
 
 ### Adapting the jump counts
 
-`success=N` means "on success, skip the next N modules". The targets above assume Debian's
+`success=N` means "on success, skip the next N modules". **Before copying the numbers, check that your
+stack matches**: `grep -v '^#' /etc/pam.d/common-auth | grep -v '^$'` must print exactly the four
+lines below, and `grep -c pam_fprintd /etc/pam.d/common-auth` must print `0`. (Installing the
+distro's PAM package or enabling its fingerprint profile can add a module here; the jumps would
+then land on `pam_deny.so` and SDDM would deny every login. That fails closed and TTY login is
+unaffected, but you would be locked out of the graphical login.) The targets assume Debian's
 `common-auth`, which contains exactly:
 
 ```
@@ -85,10 +92,13 @@ change. Getting it wrong can lock you out of the login screen.
 
 ### Do it safely
 
-- Back up first: `sudo cp -a /etc/pam.d /etc/pam.d.bak.$(date +%Y%m%d)`.
+- Back up first, into a fresh timestamped directory (running `cp -a` into an existing one nests
+  the copy): `BAK=/etc/pam.d.bak.$(date +%Y%m%d-%H%M%S); sudo cp -a /etc/pam.d "$BAK"; echo "$BAK"`.
+  Keep the printed path.
 - Keep a text console available (Ctrl+Alt+F3) and **a second logged-in session or root shell open
   while editing**. TTY login uses a different stack, so it is your way back in if the SDDM stack is
-  wrong. Restore with `sudo cp /etc/pam.d.bak.*/sddm /etc/pam.d/sddm`.
+  wrong. Restore with `sudo cp "$BAK/sddm" /etc/pam.d/sddm` (use the exact path you saved, not a
+  glob: several backups would make a glob fail).
 - Test by logging out and trying both paths (typed password, then empty-Enter + touch).
 
 ## What we tried first, so you don't have to

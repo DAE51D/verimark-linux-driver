@@ -43,8 +43,10 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 # Default matches setup-libfprint-build.sh's default work dir ($HOME/verimark-build).
 # When run via sudo, resolve the *invoking* user's home, not root's.
+DEFAULT_HOME=""   # never inherit a stray value from the environment
 if [ -n "${SUDO_USER:-}" ] && command -v getent >/dev/null 2>&1; then
-  DEFAULT_HOME="$(getent passwd "$SUDO_USER" | cut -d: -f6)"
+  # `|| true`: under set -euo pipefail a failing getent would otherwise exit silently
+  DEFAULT_HOME="$(getent passwd "$SUDO_USER" | cut -d: -f6)" || true
 fi
 DEFAULT_BUILD_DIR="${DEFAULT_HOME:-$HOME}/verimark-build/libfprint/build"
 BUILD_DIR="${VERIMARK_BUILD_DIR:-$DEFAULT_BUILD_DIR}"

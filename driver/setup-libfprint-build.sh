@@ -253,16 +253,18 @@ echo "  -Ddrivers=        : $DRIVERS_OPT"
 echo "  build target      : ${MESON_TARGET:-<all>}"
 
 # ---- 1. Build deps (Fedora/dnf or Debian-family/apt) ------------------------
-if [ "$DO_DEPS" -eq 1 ] && ! command -v dnf >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
+if [ "$DO_DEPS" -eq 1 ] && [ -f /etc/debian_version ] && command -v apt-get >/dev/null 2>&1; then
   # Debian/Ubuntu equivalents of the dnf list below. systemd-dev is the
   # non-obvious one: libfprint asks for the `udev` pkg-config module, whose
   # udev.pc ships in systemd-dev (not libudev-dev) on Debian-family systems.
   log "Installing build dependencies (sudo apt-get install)"
+  # Stale package lists on a fresh box otherwise give "Unable to locate package".
+  sudo apt-get update || warn "apt-get update failed — continuing with the existing package lists"
   sudo apt-get install -y \
     meson ninja-build cmake gcc g++ pkgconf git rsync \
     libglib2.0-dev libgusb-dev libssl-dev libjson-glib-dev libpixman-1-dev \
     libnss3-dev libgirepository1.0-dev libsystemd-dev libcairo2-dev \
-    libudev-dev libgudev-1.0-dev systemd-dev fprintd libpam-fprintd \
+    libudev-dev libgudev-1.0-dev systemd-dev fprintd \
   || die "apt-get install failed — fix and re-run, or pass --skip-deps once satisfied"
 elif [ "$DO_DEPS" -eq 1 ]; then
   command -v dnf >/dev/null 2>&1 \

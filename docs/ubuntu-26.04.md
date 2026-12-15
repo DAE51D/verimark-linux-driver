@@ -26,7 +26,6 @@ below was done on real hardware; where something was *not* tested it says so.
 | Plasma lock-screen unlock | Works |
 | SDDM login | Works, with the caveat below |
 | `sudo` | Not tested (passwordless sudo on this machine) |
-| "Touch now" LED (white, front of the key) | Works (lights while waiting for a touch) |
 | Delete / clear storage | Not tested |
 
 `fprintd-list` showed "No devices available" before the driver was installed, and
@@ -39,8 +38,15 @@ fingerprint sensor really is only reachable through the vendor interface this dr
 sudo apt install meson ninja-build cmake gcc g++ pkgconf git rsync \
   libglib2.0-dev libgusb-dev libssl-dev libjson-glib-dev libpixman-1-dev \
   libnss3-dev libgirepository1.0-dev libsystemd-dev libcairo2-dev \
-  libudev-dev libgudev-1.0-dev systemd-dev fprintd libpam-fprintd
+  libudev-dev libgudev-1.0-dev systemd-dev fprintd
 ```
+
+`libpam-fprintd` (the PAM module) is a runtime package, not a build dependency, so it is not in
+this list. If you install it, check `/etc/pam.d/common-auth` afterwards: it must still not contain
+`pam_fprintd`, or the SDDM jump counts in [kde-pam.md](kde-pam.md) land on the wrong module. On
+this machine its profile is `Default: no` (`grep Default /usr/share/pam-configs/fprintd`) and its
+postinst only runs `pam-auth-update --package`, so installing it left `common-auth` unchanged;
+other distros may differ.
 
 `systemd-dev` is the non-obvious one. libfprint's `meson.build` asks for the `udev`
 pkg-config module, and on Debian/Ubuntu `udev.pc` ships in `systemd-dev`, not in
@@ -91,15 +97,8 @@ decision. All of that is written up distro-neutrally in [kde-pam.md](kde-pam.md)
 
 ## Notes
 
-- The reader's white LED lights while the driver waits for a touch and turns off once the
-  frame wait ends (or the press wait times out). It uses the `0x39` LED_EX2 command (frames
-  from the Windows capture, findings/25), is purely cosmetic, and any LED error is ignored so
-  it can never fail a login. Set `VERIMARK_LED=0` in `fprintd`'s environment to disable all
-  LED traffic. It is switched on at `CAP_ARM_PRESS`, before the press wait. On this unit
-  `CAP_WAIT_PRESS` returned immediately even with no touch, so the real wait is the frame wait
-  (`CAP_FRAME_ACQ`/`CAP_WAIT_FRAME`) and the LED stays lit through it until `CAP_EVENT_CLEAR`.
-  A first attempt that turned it off again right after the press wait was invisible
-  (milliseconds). The press-timeout path (`no finger detected`) turns the LED off too, but
-  that path could not be reached on this unit and is untested on hardware.
+- The clean-room `driver/` never drives the reader's LED (`VERIMARK_CMD_LED_EX2` is defined but never
+  sent), so the light stays off. The `synatlsmoc` driver does drive it: on this unit it lights while
+  waiting for a touch and goes off on touch.
 - Pairing was a non-event on a factory-fresh unit, but it is one-way, as the READMEs say. We
   did not test what happens when a unit that was previously paired elsewhere is used.
