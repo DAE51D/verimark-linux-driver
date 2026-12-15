@@ -7,8 +7,10 @@ driver in ../driver/, this machine OWNS the key via an 868-byte
 host and sensor certificates, 400 bytes each, and a P-256 private key) in a
 different container, libfprint's persistent-data file. Converting the old file
 lets synatlsmoc open the key as the existing owner, instead of generating new
-credentials and pairing a second time (which, on an already-owned key, only joins
-as a non-owner; see findings/35).
+credentials and pairing a second time. What that second pairing does to an
+already-owned key was not tested: findings/35 suggests it only joins as a non-owner,
+while install.sh's header says pairing replaces the existing one. Converting avoids
+the question.
 
 Old file : [0:68] little-endian private scalar | [68:468] host cert | [468:868] sensor cert
 New file : GVariant "(issv)" = (1, "synatlsmoc", "0",
@@ -111,10 +113,29 @@ def convert(buf):
 
 
 def write_new(path, data):
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)   # never overwrite
-    with os.fdopen(fd, "wb") as f:
-        f.write(data)
-    os.chmod(path, 0o600)
+    """Create `path` atomically: write a private temp file in the same directory, fsync it,
+    then hard-link it into place. link() fails if `path` exists, so an existing file is never
+    overwritten, and a failed write (e.g. ENOSPC) leaves no partial file behind that would block a
+    re-run."""
+    directory = os.path.dirname(os.path.abspath(path))
+    fd, tmp = tempfile.mkstemp(prefix=".migrate-", dir=directory)   # created 0600
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, 0o600)
+        os.link(tmp, path)            # FileExistsError if path exists: never overwrite
+    finally:
+        try:
+            os.unlink(tmp)
+        except FileNotFoundError:
+            pass
+    dfd = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(dfd)                 # make the new directory entry durable too
+    finally:
+        os.close(dfd)
     print(f"WROTE: {path} ({len(data)} bytes, mode 0600)")
 
 
@@ -142,7 +163,8 @@ def synth_pdata(key=None, mismatch=False):
 
 def self_test():
     print("== self-test: good input ==")
-    assert convert(synth_pdata())
+    if not convert(synth_pdata()):
+        raise SystemExit("FAIL: good synthetic input produced no output")
     print("== self-test: key/cert mismatch must be rejected ==")
     try:
         convert(synth_pdata(mismatch=True))
@@ -177,6 +199,25 @@ def self_test():
             print("PASS: existing output was not overwritten")
         else:
             raise SystemExit("FAIL: overwrote an existing file")
+    print("== self-test: a failed write leaves no partial file and a re-run still works ==")
+    import errno
+    from unittest import mock
+    with tempfile.TemporaryDirectory() as d:
+        out = os.path.join(d, "out.bin")
+        data = convert(synth_pdata())
+        with mock.patch.object(os, "fsync", side_effect=OSError(errno.ENOSPC, "No space left on device")):
+            try:
+                write_new(out, data)
+            except OSError:
+                pass
+            else:
+                raise SystemExit("FAIL: simulated ENOSPC was not raised")
+        if os.listdir(d):
+            raise SystemExit(f"FAIL: failed write left files behind: {os.listdir(d)}")
+        write_new(out, data)
+        if os.listdir(d) != ["out.bin"]:
+            raise SystemExit(f"FAIL: unexpected files after re-run: {os.listdir(d)}")
+        print("PASS: nothing left behind after the failure; the re-run succeeded")
     print("self-test OK")
 
 

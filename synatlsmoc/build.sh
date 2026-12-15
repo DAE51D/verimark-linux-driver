@@ -47,23 +47,29 @@ if [ "${1:-}" = "--clean" ]; then
 fi
 
 # ---- preflight: build tools -------------------------------------------------
+pkg_hint() {
+  cat <<'HINT'
+     Fedora:         sudo dnf install -y gcc glib2-devel libgusb-devel \
+                       openssl-devel cairo-devel meson ninja-build pkgconf
+     Debian/Ubuntu:  sudo apt install gcc g++ git cmake meson ninja-build pkgconf \
+                       libglib2.0-dev libgusb-dev libssl-dev libcairo2-dev \
+                       libpixman-1-dev libnss3-dev libudev-dev libgudev-1.0-dev \
+                       libjson-glib-dev libgirepository1.0-dev libsystemd-dev systemd-dev
+                     (systemd-dev provides udev.pc; without it meson stops with
+                     'Dependency "udev" not found'. This set built cleanly on Ubuntu 26.04.)
+HINT
+}
 missing=()
 for t in git sha256sum gcc meson ninja pkg-config; do
   command -v "$t" >/dev/null 2>&1 || missing+=("$t")
 done
 if [ "${#missing[@]}" -gt 0 ]; then
   die "missing build tools: ${missing[*]}
-     Fedora:         sudo dnf install -y gcc glib2-devel libgusb-devel \\
-                       openssl-devel cairo-devel meson ninja-build pkgconf
-     Debian/Ubuntu:  sudo apt install gcc g++ git cmake meson ninja-build pkgconf \\
-                       libglib2.0-dev libgusb-dev libssl-dev libcairo2-dev \\
-                       libpixman-1-dev libnss3-dev libudev-dev libgudev-1.0-dev \\
-                       libjson-glib-dev libgirepository1.0-dev libsystemd-dev systemd-dev
-                     (systemd-dev provides udev.pc; without it meson stops with
-                     'Dependency \"udev\" not found'. This set built cleanly on Ubuntu 26.04.)"
+$(pkg_hint)"
 fi
 for dep in glib-2.0 gusb libcrypto cairo; do
-  pkg-config --exists "$dep" || die "missing devel lib: $dep (see the package lines above)"
+  pkg-config --exists "$dep" || die "missing devel lib: $dep
+$(pkg_hint)"
 done
 
 # ---- verify the pinned patch ------------------------------------------------
